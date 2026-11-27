@@ -10,6 +10,7 @@ Real-time energy meter telemetry platform. Portfolio project for a senior .NET b
 - src/Dashboard        React + TypeScript (Vite): live chart via SignalR, history view via REST
 - src/Etl              .NET 10 job: nightly load into star schema (fact_reading, dim_meter, dim_time)
 - src/Shared           contracts (MeterReading record), message types
+- src/ServiceDefaults  AddServiceDefaults()/MapDefaultEndpoints(): Serilog, OpenTelemetry, health, correlation ids
 - deploy/compose       docker-compose for local run
 - deploy/k8s           Helm chart
 - deploy/azure         Bicep: Container Apps env, Postgres Flexible Server, Service Bus, Key Vault, App Insights
@@ -20,6 +21,8 @@ Real-time energy meter telemetry platform. Portfolio project for a senior .NET b
 - Messaging via MassTransit 8.x (Apache-2.0; v9 needs a commercial license, do not upgrade); RabbitMQ locally, Azure Service Bus in Azure (config switch)
 - PostgreSQL 16 + TimescaleDB for readings (EF Core + Npgsql); SQL Server only for the ETL star schema
 - Serilog structured logs, OpenTelemetry traces/metrics, health checks on every service
+- Telemetry leaves services only as OTLP (OTEL_EXPORTER_OTLP_ENDPOINT); backends are collector config
+- Logging uses [LoggerMessage] source-generated methods (CA1848 is enforced)
 - Config via appsettings + env vars; secrets never committed
 - Package versions live in Directory.Packages.props (central package management)
 

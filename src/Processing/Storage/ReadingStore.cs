@@ -64,6 +64,10 @@ public sealed class ReadingStore(NpgsqlDataSource dataSource) : IReadingStore
             return new PersistResult(0, 0);
         }
 
+        // Parent span for the transaction, so the Npgsql command spans group under it in a trace.
+        using var activity = ProcessingTelemetry.ActivitySource.StartActivity("persist readings");
+        activity?.SetTag("db.system", "postgresql").SetTag("gridpulse.reading_count", readings.Count);
+
         await using var connection = await dataSource.OpenConnectionAsync(cancellationToken);
         await using var transaction = await connection.BeginTransactionAsync(cancellationToken);
 
@@ -72,6 +76,7 @@ public sealed class ReadingStore(NpgsqlDataSource dataSource) : IReadingStore
         await UpsertAggregatesAsync(connection, transaction, aggregates, cancellationToken);
 
         await transaction.CommitAsync(cancellationToken);
+        activity?.SetTag("gridpulse.readings.inserted", inserted.Count).SetTag("gridpulse.aggregates.upserted", aggregates.Count);
         return new PersistResult(inserted.Count, readings.Count - inserted.Count);
     }
 

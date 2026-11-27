@@ -1,5 +1,6 @@
 using System.Net;
 using System.Net.Http.Json;
+using GridPulse.ServiceDefaults;
 using GridPulse.Shared;
 using GridPulse.Shared.Messages;
 using MassTransit;
@@ -45,6 +46,42 @@ public sealed class ReadingsEndpointTests : IAsyncLifetime
         var published = Harness.Published.Select<ReadingsBatchReceived>(TestContext.Current.CancellationToken).Single();
         Assert.Equal(body.BatchId, published.Context.Message.BatchId);
         Assert.Equal(readings, published.Context.Message.Readings);
+    }
+
+    [Fact]
+    public async Task Client_correlation_id_is_echoed_and_carried_on_the_message()
+    {
+        using var client = _factory.CreateClient();
+        using var request = new HttpRequestMessage(HttpMethod.Post, "/readings")
+        {
+            Content = JsonContent.Create(new[] { new MeterReading("meter-0001", DateTimeOffset.UtcNow, 230, 10, 50) }),
+        };
+        request.Headers.Add(Correlation.HeaderName, "client-req-42");
+
+        using var response = await client.SendAsync(request, TestContext.Current.CancellationToken);
+
+        Assert.Equal(HttpStatusCode.Accepted, response.StatusCode);
+        Assert.Equal("client-req-42", Assert.Single(response.Headers.GetValues(Correlation.HeaderName)));
+        var published = Harness.Published.Select<ReadingsBatchReceived>(TestContext.Current.CancellationToken).Single();
+        Assert.Equal("client-req-42", published.Context.Headers.Get<string>(Correlation.HeaderName));
+        Assert.Equal(published.Context.Message.BatchId, published.Context.CorrelationId);
+    }
+
+    [Fact]
+    public async Task Missing_or_unsafe_correlation_id_falls_back_to_the_batch_id()
+    {
+        using var client = _factory.CreateClient();
+        using var request = new HttpRequestMessage(HttpMethod.Post, "/readings")
+        {
+            Content = JsonContent.Create(new[] { new MeterReading("meter-0001", DateTimeOffset.UtcNow, 230, 10, 50) }),
+        };
+        request.Headers.Add(Correlation.HeaderName, "not safe!");
+
+        using var response = await client.SendAsync(request, TestContext.Current.CancellationToken);
+
+        var body = await response.Content.ReadFromJsonAsync<BatchAccepted>(TestContext.Current.CancellationToken);
+        Assert.NotNull(body);
+        Assert.Equal(body.BatchId.ToString(), Assert.Single(response.Headers.GetValues(Correlation.HeaderName)));
     }
 
     [Fact]

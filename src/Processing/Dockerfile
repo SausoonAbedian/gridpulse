@@ -4,10 +4,12 @@ WORKDIR /src
 
 COPY global.json Directory.Build.props Directory.Packages.props ./
 COPY src/Shared/GridPulse.Shared.csproj src/Shared/
+COPY src/ServiceDefaults/GridPulse.ServiceDefaults.csproj src/ServiceDefaults/
 COPY src/Processing/GridPulse.Processing.csproj src/Processing/
 RUN dotnet restore src/Processing/GridPulse.Processing.csproj
 
 COPY src/Shared/ src/Shared/
+COPY src/ServiceDefaults/ src/ServiceDefaults/
 COPY src/Processing/ src/Processing/
 RUN dotnet publish src/Processing/GridPulse.Processing.csproj -c Release -o /app --no-restore
 

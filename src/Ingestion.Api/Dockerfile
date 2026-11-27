@@ -5,10 +5,12 @@ WORKDIR /src
 # Restore first, in its own layer, so code edits do not invalidate the package cache.
 COPY global.json Directory.Build.props Directory.Packages.props ./
 COPY src/Shared/GridPulse.Shared.csproj src/Shared/
+COPY src/ServiceDefaults/GridPulse.ServiceDefaults.csproj src/ServiceDefaults/
 COPY src/Ingestion.Api/GridPulse.Ingestion.Api.csproj src/Ingestion.Api/
 RUN dotnet restore src/Ingestion.Api/GridPulse.Ingestion.Api.csproj
 
 COPY src/Shared/ src/Shared/
+COPY src/ServiceDefaults/ src/ServiceDefaults/
 COPY src/Ingestion.Api/ src/Ingestion.Api/
 RUN dotnet publish src/Ingestion.Api/GridPulse.Ingestion.Api.csproj -c Release -o /app --no-restore
 

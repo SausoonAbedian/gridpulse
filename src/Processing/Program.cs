@@ -3,13 +3,14 @@ using GridPulse.Processing.Consumers;
 using GridPulse.Processing.Data;
 using GridPulse.Processing.Domain;
 using GridPulse.Processing.Storage;
+using GridPulse.ServiceDefaults;
 using MassTransit;
-using Microsoft.AspNetCore.Diagnostics.HealthChecks;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 using Npgsql;
 
 var builder = WebApplication.CreateBuilder(args);
+builder.AddServiceDefaults();
 
 builder.Services.AddOptions<ValidationOptions>()
     .BindConfiguration(ValidationOptions.SectionName)
@@ -26,12 +27,19 @@ builder.Services.AddOptions<RabbitMqOptions>()
 
 builder.Services.AddSingleton(TimeProvider.System);
 // Resolved lazily so test hosts and environment overrides are applied first.
-builder.Services.AddSingleton(sp => NpgsqlDataSource.Create(
-    sp.GetRequiredService<IConfiguration>().GetConnectionString("Postgres")
-    ?? throw new InvalidOperationException("ConnectionStrings:Postgres is not configured.")));
+builder.Services.AddSingleton(sp =>
+{
+    var connectionString = sp.GetRequiredService<IConfiguration>().GetConnectionString("Postgres")
+        ?? throw new InvalidOperationException("ConnectionStrings:Postgres is not configured.");
+    var dataSource = new NpgsqlDataSourceBuilder(connectionString);
+    // Name database spans after the statement ("INSERT readings") instead of the generic "postgresql".
+    dataSource.ConfigureTracing(o => o.ConfigureCommandSpanNameProvider(cmd => SqlSpanName.From(cmd.CommandText)));
+    return dataSource.Build();
+});
 builder.Services.AddDbContext<GridPulseDbContext>((sp, o) => o.UseNpgsql(sp.GetRequiredService<NpgsqlDataSource>()));
 builder.Services.AddSingleton<ReadingValidator>();
 builder.Services.AddSingleton<IReadingStore, ReadingStore>();
+builder.Services.AddSingleton<ProcessingMetrics>();
 
 builder.Services.AddHealthChecks()
     .AddDbContextCheck<GridPulseDbContext>("postgres", tags: ["ready"]);
@@ -66,11 +74,10 @@ if (args.Contains("--migrate", StringComparer.Ordinal))
     await using var scope = app.Services.CreateAsyncScope();
     var db = scope.ServiceProvider.GetRequiredService<GridPulseDbContext>();
     await db.Database.MigrateAsync();
-    app.Logger.LogInformation("Database migrations applied");
+    ProgramLog.MigrationsApplied(app.Logger);
     return;
 }
 
-app.MapHealthChecks("/health");
-app.MapHealthChecks("/health/live", new HealthCheckOptions { Predicate = _ => false });
+app.MapDefaultEndpoints();
 
 await app.RunAsync();

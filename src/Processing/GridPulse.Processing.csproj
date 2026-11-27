@@ -16,6 +16,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\Shared\GridPulse.Shared.csproj" />
+    <ProjectReference Include="..\ServiceDefaults\GridPulse.ServiceDefaults.csproj" />
   </ItemGroup>
 
 </Project>

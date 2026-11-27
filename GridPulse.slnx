@@ -2,6 +2,7 @@
   <Folder Name="/src/">
     <Project Path="src/Ingestion.Api/GridPulse.Ingestion.Api.csproj" />
     <Project Path="src/Processing/GridPulse.Processing.csproj" />
+    <Project Path="src/ServiceDefaults/GridPulse.ServiceDefaults.csproj" />
     <Project Path="src/Shared/GridPulse.Shared.csproj" />
     <Project Path="src/Simulator/GridPulse.Simulator.csproj" />
   </Folder>

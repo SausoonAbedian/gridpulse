@@ -1,0 +1,20 @@
+global:
+  scrape_interval: 5s
+  evaluation_interval: 5s
+
+scrape_configs:
+  # Application metrics from all services, re-exposed by the OpenTelemetry Collector.
+  # honor_labels keeps the job/instance labels the collector derives from service.name.
+  - job_name: otel-collector
+    honor_labels: true
+    static_configs:
+      - targets: ["otel-collector:8889"]
+
+  # Broker metrics from RabbitMQ's built-in Prometheus plugin; per-queue depth
+  # comes from the detailed endpoint.
+  - job_name: rabbitmq
+    metrics_path: /metrics/detailed
+    params:
+      family: ["queue_coarse_metrics", "queue_consumer_count"]
+    static_configs:
+      - targets: ["rabbitmq:15692"]

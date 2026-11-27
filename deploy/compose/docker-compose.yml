@@ -9,6 +9,9 @@ name: gridpulse
 x-dotnet-env: &dotnet-env
   ASPNETCORE_ENVIRONMENT: Production
   DOTNET_gcServer: "1"
+  # Traces and metrics go to the OpenTelemetry Collector over OTLP/gRPC.
+  OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4317
+  OTEL_METRIC_EXPORT_INTERVAL: "5000"
 
 x-rabbit-env: &rabbit-env
   RabbitMq__Host: rabbitmq
@@ -19,6 +22,7 @@ x-postgres-conn: &postgres-conn
   ConnectionStrings__Postgres: Host=postgres;Port=5432;Database=gridpulse;Username=${POSTGRES_USER:-gridpulse};Password=${POSTGRES_PASSWORD:-gridpulse};Maximum Pool Size=50
 
 services:
+  # ---------------------------------------------------------------- data
   postgres:
     image: timescale/timescaledb:2.17.2-pg16
     environment:
@@ -50,6 +54,7 @@ services:
       timeout: 5s
       retries: 30
 
+  # ------------------------------------------------------------ services
   # One-shot: applies EF Core migrations, then exits 0.
   migrate:
     build:
@@ -59,6 +64,7 @@ services:
     command: ["--migrate"]
     environment:
       <<: [*dotnet-env, *postgres-conn]
+      OTEL_SERVICE_NAME: migrate
     depends_on:
       postgres:
         condition: service_healthy
@@ -70,16 +76,20 @@ services:
     image: gridpulse/ingestion-api:local
     environment:
       <<: [*dotnet-env, *rabbit-env]
+      OTEL_SERVICE_NAME: ingestion-api
     ports:
       - "5080:8080"
     depends_on:
       rabbitmq:
         condition: service_healthy
+      otel-collector:
+        condition: service_started
 
   processing:
     image: gridpulse/processing:local
     environment:
       <<: [*dotnet-env, *rabbit-env, *postgres-conn]
+      OTEL_SERVICE_NAME: processing
     ports:
       - "5081:8080"
     depends_on:
@@ -87,6 +97,8 @@ services:
         condition: service_healthy
       migrate:
         condition: service_completed_successfully
+      otel-collector:
+        condition: service_started
 
   simulator:
     build:
@@ -95,6 +107,7 @@ services:
     image: gridpulse/simulator:local
     environment:
       <<: *dotnet-env
+      OTEL_SERVICE_NAME: simulator
       Simulator__IngestionUrl: http://ingestion-api:8080
       Simulator__MeterCount: ${SIM_METERS:-100}
       Simulator__ReadingsPerSecond: ${SIM_RATE:-1000}
@@ -106,6 +119,49 @@ services:
         condition: service_started
       processing:
         condition: service_started
+
+  # ------------------------------------------------------- observability
+  otel-collector:
+    image: otel/opentelemetry-collector-contrib:0.166.0
+    command: ["--config=/etc/otelcol/config.yaml"]
+    volumes:
+      - ./otel-collector.yaml:/etc/otelcol/config.yaml:ro
+    ports:
+      - "4317:4317" # OTLP gRPC, for services run with `dotnet run`
+      - "4318:4318" # OTLP HTTP
+    depends_on:
+      - jaeger
+
+  jaeger:
+    image: jaegertracing/jaeger:2.23.0
+    ports:
+      - "16686:16686" # UI
+
+  prometheus:
+    image: prom/prometheus:v3.16.0
+    volumes:
+      - ./prometheus.yml:/etc/prometheus/prometheus.yml:ro
+    ports:
+      - "9090:9090"
+    depends_on:
+      - otel-collector
+
+  grafana:
+    image: grafana/grafana:13.3.2
+    environment:
+      GF_SECURITY_ADMIN_USER: admin
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:-gridpulse}
+      # Local only: open the dashboard without logging in.
+      GF_AUTH_ANONYMOUS_ENABLED: "true"
+      GF_AUTH_ANONYMOUS_ORG_ROLE: Viewer
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /var/lib/grafana/dashboards/gridpulse.json
+    volumes:
+      - ./grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./grafana/dashboards:/var/lib/grafana/dashboards:ro
+    ports:
+      - "3000:3000"
+    depends_on:
+      - prometheus
 
 volumes:
   postgres-data:
