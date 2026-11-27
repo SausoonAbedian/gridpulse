@@ -1,11 +1,13 @@
 # GridPulse
 
+[![CI](https://github.com/SausoonAbedian/gridpulse/actions/workflows/ci.yml/badge.svg)](https://github.com/SausoonAbedian/gridpulse/actions/workflows/ci.yml)
+
 Real-time energy meter telemetry platform built as .NET 10 microservices.
 Simulated meters send voltage, current and frequency readings; the system
 ingests them over HTTP, moves them through RabbitMQ, validates them, and stores
 raw readings plus 1-minute aggregates in PostgreSQL/TimescaleDB.
 
-> Status: **phase 1 of 6, core pipeline.** Tests/CI, observability, Azure/Kubernetes,
+> Status: **phase 2 of 6, core pipeline with tests and CI.** Observability, Azure/Kubernetes,
 > dashboard + Python anomaly service, and ETL + load tests follow in later phases.
 
 ## Architecture
@@ -79,12 +81,38 @@ Stop with `docker compose down` (add `-v` to delete the database volume).
 
 ```powershell
 dotnet build
-dotnet test
+dotnet test                                        # everything; integration tests need Docker running
+dotnet test --filter "Category!=Integration"       # unit tests only, no Docker
 ```
 
-Unit tests cover batch validation in the API, the API endpoint (with MassTransit's
-in-memory test harness instead of RabbitMQ), plausibility validation, minute
-aggregation, and the simulator's reading generator.
+| Project | Kind | Covers |
+| --- | --- | --- |
+| `tests/GridPulse.Ingestion.Api.Tests` | unit | Batch validation; the endpoint in memory with MassTransit's test harness in place of RabbitMQ |
+| `tests/GridPulse.Processing.Tests` | unit | Plausibility rules, parallel vs sequential validation, minute aggregation and merging |
+| `tests/GridPulse.Simulator.Tests` | unit | Generator rate, unique timestamps, determinism, value ranges |
+| `tests/GridPulse.IntegrationTests` | integration | Real TimescaleDB and RabbitMQ in containers (Testcontainers), real EF Core migrations |
+
+The integration tests start one TimescaleDB and one RabbitMQ container per run and cover:
+
+- **Storage:** raw rows and aggregates written in one transaction; a redelivered batch changes
+  nothing; a partly duplicate batch adds only the new readings to aggregates; 16 concurrent
+  batches on the same meters and minute finish without deadlocks or lost counts; `readings` is
+  a hypertable.
+- **End to end:** the real ingestion API and processing service run in memory against the
+  containers. Readings POSTed over HTTP land in Postgres with correct aggregates, implausible
+  readings are dropped, and posting the same readings twice stores and counts them once.
+
+Each test uses its own meter-id prefix, so tests share one database and still run in parallel.
+
+## CI
+
+[`.github/workflows/ci.yml`](.github/workflows/ci.yml) runs on every push and pull request:
+
+1. **Build and test:** restore, Release build (warnings are errors), all tests including the
+   Testcontainers suite, `.trx` results uploaded as an artifact.
+2. **Docker image:** builds each service's Dockerfile with BuildKit layer caching. Images are
+   not pushed yet; pushing to Azure Container Registry comes with the deployment phase.
+3. **Compose file is valid:** `docker compose config`.
 
 ## Design decisions
 
@@ -131,9 +159,10 @@ changes. The same image serves both roles.
 ### Known trade-offs (phase 1)
 
 - If the ingestion API publishes before the processing service has declared its queue (first
-  start of an empty broker), those messages have nowhere to go. Compose starts processing
-  first, which covers local runs; a pre-declared queue or the outbox pattern would close the
-  gap fully.
+  start of an empty broker), those messages have nowhere to go. Processing does not report
+  itself started until its queue exists (`WaitUntilStarted`), and compose and the tests start
+  processing first. A queue declared by the deployment itself, or the outbox pattern, would
+  close the gap fully.
 - The simulator drops a batch when the API is unreachable instead of buffering it. It is a
   load source, and a stalled source would distort throughput measurements.
 - Logging is plain console logging. Serilog and OpenTelemetry arrive in phase 3.
@@ -145,6 +174,7 @@ src/Shared          contracts
 src/Simulator       load source
 src/Ingestion.Api   HTTP -> broker
 src/Processing      broker -> validation -> Postgres (+ EF Core migrations in Data/Migrations)
-tests/              xUnit unit tests per service
+tests/              xUnit unit tests per service + Testcontainers integration tests
+.github/workflows   CI
 deploy/compose      docker-compose.yml (root compose.yaml includes it)
 ```

@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.AspNetCore.Mvc.Testing" />
+    <PackageReference Include="Testcontainers.PostgreSql" />
+    <PackageReference Include="Testcontainers.RabbitMq" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\Processing\GridPulse.Processing.csproj" />
+    <!-- Both services have a top-level Program class; the alias keeps them apart. -->
+    <ProjectReference Include="..\..\src\Ingestion.Api\GridPulse.Ingestion.Api.csproj" Aliases="ingestion" />
+  </ItemGroup>
+
+</Project>

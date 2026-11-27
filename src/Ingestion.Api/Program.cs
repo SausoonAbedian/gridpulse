@@ -29,7 +29,7 @@ builder.Services.AddMassTransit(x =>
     x.UsingRabbitMq((context, cfg) =>
     {
         var rabbit = context.GetRequiredService<IOptions<RabbitMqOptions>>().Value;
-        cfg.Host(rabbit.Host, rabbit.VirtualHost, h =>
+        cfg.Host(rabbit.Host, rabbit.Port, rabbit.VirtualHost, h =>
         {
             h.Username(rabbit.Username);
             h.Password(rabbit.Password);

@@ -38,6 +38,9 @@ public sealed class RabbitMqOptions
     [Required]
     public string Host { get; set; } = "localhost";
 
+    [Range(1, 65535)]
+    public ushort Port { get; set; } = 5672;
+
     public string VirtualHost { get; set; } = "/";
 
     [Required]

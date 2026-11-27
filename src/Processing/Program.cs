@@ -11,9 +11,6 @@ using Npgsql;
 
 var builder = WebApplication.CreateBuilder(args);
 
-var connectionString = builder.Configuration.GetConnectionString("Postgres")
-    ?? throw new InvalidOperationException("ConnectionStrings:Postgres is not configured.");
-
 builder.Services.AddOptions<ValidationOptions>()
     .BindConfiguration(ValidationOptions.SectionName)
     .ValidateDataAnnotations()
@@ -28,7 +25,10 @@ builder.Services.AddOptions<RabbitMqOptions>()
     .ValidateOnStart();
 
 builder.Services.AddSingleton(TimeProvider.System);
-builder.Services.AddSingleton(_ => NpgsqlDataSource.Create(connectionString));
+// Resolved lazily so test hosts and environment overrides are applied first.
+builder.Services.AddSingleton(sp => NpgsqlDataSource.Create(
+    sp.GetRequiredService<IConfiguration>().GetConnectionString("Postgres")
+    ?? throw new InvalidOperationException("ConnectionStrings:Postgres is not configured.")));
 builder.Services.AddDbContext<GridPulseDbContext>((sp, o) => o.UseNpgsql(sp.GetRequiredService<NpgsqlDataSource>()));
 builder.Services.AddSingleton<ReadingValidator>();
 builder.Services.AddSingleton<IReadingStore, ReadingStore>();
@@ -43,7 +43,7 @@ builder.Services.AddMassTransit(x =>
     x.UsingRabbitMq((context, cfg) =>
     {
         var rabbit = context.GetRequiredService<IOptions<RabbitMqOptions>>().Value;
-        cfg.Host(rabbit.Host, rabbit.VirtualHost, h =>
+        cfg.Host(rabbit.Host, rabbit.Port, rabbit.VirtualHost, h =>
         {
             h.Username(rabbit.Username);
             h.Password(rabbit.Password);
@@ -51,6 +51,10 @@ builder.Services.AddMassTransit(x =>
         cfg.ConfigureEndpoints(context);
     });
 });
+
+// Do not report the host as started until the bus is connected and the
+// readings-batch queue is declared; otherwise early publishes have no queue.
+builder.Services.Configure<MassTransitHostOptions>(o => o.WaitUntilStarted = true);
 
 var app = builder.Build();
 

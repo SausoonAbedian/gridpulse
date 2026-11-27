@@ -7,6 +7,7 @@
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/GridPulse.Ingestion.Api.Tests/GridPulse.Ingestion.Api.Tests.csproj" />
+    <Project Path="tests/GridPulse.IntegrationTests/GridPulse.IntegrationTests.csproj" />
     <Project Path="tests/GridPulse.Processing.Tests/GridPulse.Processing.Tests.csproj" />
     <Project Path="tests/GridPulse.Simulator.Tests/GridPulse.Simulator.Tests.csproj" />
   </Folder>
