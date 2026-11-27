@@ -1,0 +1,111 @@
+# Local stack. From the repo root: `docker compose up --build`
+# (the root compose.yaml includes this file).
+#
+# Credentials below are local-only defaults; override them in a .env file
+# next to compose.yaml (see .env.example). Nothing here is used in Azure.
+
+name: gridpulse
+
+x-dotnet-env: &dotnet-env
+  ASPNETCORE_ENVIRONMENT: Production
+  DOTNET_gcServer: "1"
+
+x-rabbit-env: &rabbit-env
+  RabbitMq__Host: rabbitmq
+  RabbitMq__Username: ${RABBITMQ_USER:-gridpulse}
+  RabbitMq__Password: ${RABBITMQ_PASSWORD:-gridpulse}
+
+x-postgres-conn: &postgres-conn
+  ConnectionStrings__Postgres: Host=postgres;Port=5432;Database=gridpulse;Username=${POSTGRES_USER:-gridpulse};Password=${POSTGRES_PASSWORD:-gridpulse};Maximum Pool Size=50
+
+services:
+  postgres:
+    image: timescale/timescaledb:2.17.2-pg16
+    environment:
+      POSTGRES_DB: gridpulse
+      POSTGRES_USER: ${POSTGRES_USER:-gridpulse}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-gridpulse}
+    ports:
+      # Host port 5433 so it does not clash with a locally installed PostgreSQL.
+      - "${POSTGRES_PORT:-5433}:5432"
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d gridpulse"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  rabbitmq:
+    image: rabbitmq:4.0-management-alpine
+    environment:
+      RABBITMQ_DEFAULT_USER: ${RABBITMQ_USER:-gridpulse}
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD:-gridpulse}
+    ports:
+      - "5672:5672"
+      - "15672:15672" # management UI
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+
+  # One-shot: applies EF Core migrations, then exits 0.
+  migrate:
+    build:
+      context: ../..
+      dockerfile: src/Processing/Dockerfile
+    image: gridpulse/processing:local
+    command: ["--migrate"]
+    environment:
+      <<: [*dotnet-env, *postgres-conn]
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  ingestion-api:
+    build:
+      context: ../..
+      dockerfile: src/Ingestion.Api/Dockerfile
+    image: gridpulse/ingestion-api:local
+    environment:
+      <<: [*dotnet-env, *rabbit-env]
+    ports:
+      - "5080:8080"
+    depends_on:
+      rabbitmq:
+        condition: service_healthy
+
+  processing:
+    image: gridpulse/processing:local
+    environment:
+      <<: [*dotnet-env, *rabbit-env, *postgres-conn]
+    ports:
+      - "5081:8080"
+    depends_on:
+      rabbitmq:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+
+  simulator:
+    build:
+      context: ../..
+      dockerfile: src/Simulator/Dockerfile
+    image: gridpulse/simulator:local
+    environment:
+      <<: *dotnet-env
+      Simulator__IngestionUrl: http://ingestion-api:8080
+      Simulator__MeterCount: ${SIM_METERS:-100}
+      Simulator__ReadingsPerSecond: ${SIM_RATE:-1000}
+      Simulator__BatchSize: ${SIM_BATCH:-500}
+    ports:
+      - "5082:8080"
+    depends_on:
+      ingestion-api:
+        condition: service_started
+      processing:
+        condition: service_started
+
+volumes:
+  postgres-data:

@@ -1,0 +1,13 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/Ingestion.Api/GridPulse.Ingestion.Api.csproj" />
+    <Project Path="src/Processing/GridPulse.Processing.csproj" />
+    <Project Path="src/Shared/GridPulse.Shared.csproj" />
+    <Project Path="src/Simulator/GridPulse.Simulator.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/GridPulse.Ingestion.Api.Tests/GridPulse.Ingestion.Api.Tests.csproj" />
+    <Project Path="tests/GridPulse.Processing.Tests/GridPulse.Processing.Tests.csproj" />
+    <Project Path="tests/GridPulse.Simulator.Tests/GridPulse.Simulator.Tests.csproj" />
+  </Folder>
+</Solution>
